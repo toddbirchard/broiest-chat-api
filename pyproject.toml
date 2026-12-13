@@ -1,0 +1,57 @@
+[tool.poetry]
+name = "broiest-chat-api"
+version = "0.1.0"
+description = "Read-only REST + MCP API exposing Chatango chat logs to LLMs."
+authors = ["Todd Birchard <toddbirchard@gmail.com>"]
+maintainers = ["Todd Birchard <toddbirchard@gmail.com>"]
+license = "MIT"
+readme = "README.md"
+keywords = ["API", "FastAPI", "MCP", "LLM", "Chatango"]
+package-mode = false
+
+[tool.poetry.dependencies]
+python = ">=3.12,<4.0"
+fastapi = "*"
+uvicorn = "*"
+pydantic = "*"
+pydantic-settings = "*"
+python-dotenv = "*"
+sqlalchemy = { version = "*", extras = ["asyncio"] }
+aiomysql = "*"
+pymysql = "*"
+mcp = "*"
+loguru = "*"
+
+[tool.poetry.group.dev.dependencies]
+black = "*"
+isort = "*"
+flake8 = "*"
+pytest = "*"
+pytest-asyncio = "*"
+httpx = "*"
+aiosqlite = "*"
+coverage = "*"
+
+[tool.poetry.scripts]
+run = "asgi:api"
+
+[build-system]
+requires = ["poetry-core>=2.0.1"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.black]
+line-length = 120
+
+[tool.isort]
+profile = "black"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.pylint.'MESSAGES CONTROL']
+disable = "C0103,C0301,W0703,W0621,R0903"
+
+[tool.pylint.format]
+max-line-length = "120"
