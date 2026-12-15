@@ -58,22 +58,15 @@ def _to_db(dt: datetime) -> datetime:
     return dt.astimezone(UTC).replace(tzinfo=None)
 
 
-def resolve_window(
-    days: Optional[float] = None, start: Optional[datetime] = None, end: Optional[datetime] = None, default_days=3
-) -> tuple[datetime, datetime]:
-    """Turn `days` and/or explicit `start`/`end` into an aware UTC window, enforcing the maximum span."""
-    end = _as_utc(end) or datetime.now(UTC)
-    if start is None:
-        span = days if days is not None else default_days
-        if span <= 0:
-            raise QueryError("`days` must be greater than 0.")
-        start = end - timedelta(days=span)
-    start = _as_utc(start)
-    if start >= end:
-        raise QueryError("`start` must be before `end`.")
-    if end - start > timedelta(days=settings.MAX_WINDOW_DAYS):
+def resolve_window(days: Optional[float] = None, default_days: float = 3) -> tuple[datetime, datetime]:
+    """Turn `days` into an aware UTC window ending now, enforcing the maximum span."""
+    span = days if days is not None else default_days
+    if span <= 0:
+        raise QueryError("`days` must be greater than 0.")
+    if span > settings.MAX_WINDOW_DAYS:
         raise QueryError(f"The time window may span at most {settings.MAX_WINDOW_DAYS} days.")
-    return start, end
+    end = datetime.now(UTC)
+    return end - timedelta(days=span), end
 
 
 def normalize_rooms(rooms: Optional[Sequence[str]]) -> Optional[list[str]]:
@@ -141,12 +134,10 @@ async def _newest_rows(session: AsyncSession, columns, conds, cap: int) -> tuple
 async def list_rooms(
     session: AsyncSession,
     days: Optional[float] = 7,
-    start: Optional[datetime] = None,
-    end: Optional[datetime] = None,
     include_bots: bool = False,
 ) -> RoomList:
     """Rooms with activity in the window, busiest first."""
-    start, end = resolve_window(days, start, end, default_days=7)
+    start, end = resolve_window(days, default_days=7)
     query = (
         select(
             Chat.room,
@@ -180,8 +171,8 @@ ALL_ROOMS = "*"
 ChatOrder = Literal["desc", "asc"]
 
 
-def resolve_chat_rooms(rooms: Optional[Sequence[str]]) -> Optional[list[str]]:
-    """Rooms for `get_chats`: the configured defaults when none are given, or None (all rooms) for `*`."""
+def resolve_rooms(rooms: Optional[Sequence[str]]) -> Optional[list[str]]:
+    """The configured default rooms when none are given, or None (all rooms) for `*`."""
     room_list = normalize_rooms(rooms if rooms else settings.DEFAULT_CHAT_ROOMS)
     if room_list and ALL_ROOMS in room_list:
         return None
@@ -192,8 +183,6 @@ async def get_chats(
     session: AsyncSession,
     rooms: Optional[Sequence[str]] = None,
     days: Optional[float] = 3,
-    start: Optional[datetime] = None,
-    end: Optional[datetime] = None,
     username: Optional[str] = None,
     search: Optional[str] = None,
     limit: int = 200,
@@ -210,8 +199,8 @@ async def get_chats(
         raise QueryError(f"`limit` must be between 1 and {settings.MAX_PAGE_LIMIT}.")
     if order not in ("desc", "asc"):
         raise QueryError("`order` must be `desc` (newest first) or `asc` (oldest first).")
-    start, end = resolve_window(days, start, end, default_days=3)
-    room_list = resolve_chat_rooms(rooms)
+    start, end = resolve_window(days, default_days=3)
+    room_list = resolve_rooms(rooms)
     conds = _conditions(start, end, room_list, include_bots, include_commands, username, search)
     newest_first = order == "desc"
     if cursor is not None:
@@ -282,17 +271,15 @@ async def get_transcript(
     session: AsyncSession,
     rooms: Optional[Sequence[str]] = None,
     days: Optional[float] = 3,
-    start: Optional[datetime] = None,
-    end: Optional[datetime] = None,
     max_chars: int = 60_000,
     include_bots: bool = False,
     include_commands: bool = False,
 ) -> str:
-    """Compact plain-text transcript grouped by room; sampled into even excerpts when over `max_chars`."""
+    """Compact plain-text transcript grouped by room, newest first; sampled into even excerpts over `max_chars`."""
     if max_chars < 1_000 or max_chars > settings.MAX_TRANSCRIPT_CHARS:
         raise QueryError(f"`max_chars` must be between 1000 and {settings.MAX_TRANSCRIPT_CHARS}.")
-    start, end = resolve_window(days, start, end, default_days=3)
-    room_list = normalize_rooms(rooms)
+    start, end = resolve_window(days, default_days=3)
+    room_list = resolve_rooms(rooms)
     rows, capped = await _newest_rows(
         session,
         (Chat.room, Chat.username, Chat.message, Chat.created_at),
@@ -316,6 +303,8 @@ async def get_transcript(
             continue
         last[row.room] = (*key, 1)
         by_room[row.room].append(_transcript_line(_as_utc(row.created_at), row.username, row.message))
+    for lines in by_room.values():
+        lines.reverse()  # newest first
 
     filters = []
     if not include_bots:
@@ -324,7 +313,7 @@ async def get_transcript(
         filters.append("!commands")
     header = [
         f"Chat transcript {start:%Y-%m-%d %H:%M} → {end:%Y-%m-%d %H:%M} UTC. "
-        "Lines are [MM-DD HH:MM UTC] user: message.",
+        "Lines are [MM-DD HH:MM UTC] user: message, newest first.",
         f"Excluded: {', '.join(filters) or 'nothing'}. IPs, emails and phone numbers are redacted.",
     ]
     if not rows:
@@ -367,14 +356,12 @@ async def get_activity(
     session: AsyncSession,
     rooms: Optional[Sequence[str]] = None,
     days: Optional[float] = 7,
-    start: Optional[datetime] = None,
-    end: Optional[datetime] = None,
     include_bots: bool = False,
     top_users: int = 10,
 ) -> Activity:
     """Message volume per room per day, busiest hours (UTC) and top chatters."""
-    start, end = resolve_window(days, start, end, default_days=7)
-    room_list = normalize_rooms(rooms)
+    start, end = resolve_window(days, default_days=7)
+    room_list = resolve_rooms(rooms)
     query = select(Chat.room, Chat.username, Chat.created_at).where(
         *_conditions(start, end, room_list, include_bots, include_commands=True)
     )
@@ -421,24 +408,23 @@ async def get_trending_terms(
     session: AsyncSession,
     rooms: Optional[Sequence[str]] = None,
     days: Optional[float] = 3,
-    start: Optional[datetime] = None,
-    end: Optional[datetime] = None,
     top_n: int = 40,
 ) -> Trending:
     """Most-discussed words, two-word phrases and link domains, plus what's rising versus the prior window."""
     if top_n < 1 or top_n > 200:
         raise QueryError("`top_n` must be between 1 and 200.")
-    start, end = resolve_window(days, start, end, default_days=3)
+    start, end = resolve_window(days, default_days=3)
     previous_start = start - (end - start)
-    room_list = normalize_rooms(rooms)
+    room_list = resolve_rooms(rooms)
     columns = (Chat.room, Chat.message)
 
     rows, truncated = await _newest_rows(session, columns, _conditions(start, end, room_list), settings.MAX_SCAN_ROWS)
     previous_rows, _ = await _newest_rows(
         session, columns, _conditions(previous_start, start, room_list), settings.MAX_SCAN_ROWS
     )
-    now = TermStats().add_all((row.room, redact(row.message)) for row in rows)
-    before = TermStats().add_all((row.room, redact(row.message)) for row in previous_rows)
+    # Bot names come up constantly (people @ the bots), so they'd crowd out real topics.
+    now = TermStats(settings.BOT_USERNAMES).add_all((row.room, redact(row.message)) for row in rows)
+    before = TermStats(settings.BOT_USERNAMES).add_all((row.room, redact(row.message)) for row in previous_rows)
 
     def ranked(counter: Counter[str]) -> list[str]:
         return [term for term, count in counter.most_common(top_n) if count >= MIN_TERM_COUNT]

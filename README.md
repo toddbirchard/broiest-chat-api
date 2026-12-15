@@ -30,7 +30,7 @@ make run          # 4 workers
 
  Optional:
 - `BOT_USERNAMES`
-- `DEFAULT_CHAT_ROOMS` (`lmaolove2,onlyonaclee`: rooms `/chats` reads when no room is given)
+- `DEFAULT_CHAT_ROOMS` (`lmaolove2`: rooms every endpoint except `/rooms` reads when no room is given)
 - `MAX_WINDOW_DAYS` (30)
 - `MAX_SCAN_ROWS` (50000)
 - `DB_POOL_SIZE`
@@ -44,18 +44,19 @@ all**, for local use only. If `ENVIRONMENT` is unset, it defaults to `production
 
 ## Endpoints / MCP tools
 
-Every capability is both a REST endpoint and an MCP tool. All times are UTC. Any window can be given as `days`
-or as `start`/`end` in ISO-8601, and may span at most 30 days.
+Every capability is both a REST endpoint and an MCP tool. All times are UTC. Every window is the last `days` days
+(up to now), and may span at most 30 days.
 
 | MCP tool | REST | What it gives you |
 |---|---|---|
 | `list_rooms` | `GET /rooms?days=7` | Active rooms, busiest first, with message and user counts |
-| `get_trending_terms` | `GET /trending?days=3&room=…&top_n=40` | Top words, two-word phrases and link domains, plus **rising** terms compared with the previous window |
-| `get_transcript` | `GET /transcript?days=3&room=…&max_chars=60000` | Compact text, `[MM-DD HH:MM] user: message`, grouped by room. Repeated messages are collapsed. If the text runs over `max_chars`, it is sampled into evenly spaced excerpts |
-| `get_chats` | `GET /chats?days=3&room=…&search=…&username=…&limit=200&cursor=…&order=desc` | Structured messages, **newest first**, paged back in time with `next_cursor` (`order=asc` for oldest first). Defaults: rooms `lmaolove2,onlyonaclee` (`DEFAULT_CHAT_ROOMS`; `room=*` for every room), last 3 days, bot messages included (`include_bots=true`), `!commands` excluded (`include_commands=false`) |
+| `get_trending_terms` | `GET /trending?days=3&room=…&top_n=40` | Top words, two-word phrases and link domains, plus **rising** terms compared with the previous window. Bot names (`BOT_USERNAMES`) are never counted as terms |
+| `get_transcript` | `GET /transcript?days=3&room=…&max_chars=60000` | Compact text, `[MM-DD HH:MM] user: message`, grouped by room, newest first. Repeated messages are collapsed. If the text runs over `max_chars`, it is sampled into evenly spaced excerpts |
+| `get_chats` | `GET /chats?days=3&room=…&search=…&username=…&limit=200&cursor=…&order=desc` | Structured messages, **newest first**, paged back in time with `next_cursor` (`order=asc` for oldest first). Defaults: last 3 days, bot messages included (`include_bots=true`), `!commands` excluded (`include_commands=false`) |
 | `get_activity` | `GET /activity?days=7&room=…` | Per-day counts, busiest hours, top chatters |
 
-To pass several rooms in REST, repeat `room=`. Comma-separated values also work.
+Every endpoint that takes `room` defaults to `lmaolove2` (`DEFAULT_CHAT_ROOMS`); pass `room=*` (MCP: `rooms: ["*"]`)
+for every room. To pass several rooms in REST, repeat `room=`. Comma-separated values also work.
 
 ## Connecting an LLM
 

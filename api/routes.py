@@ -1,6 +1,5 @@
 """REST endpoints: thin wrappers over `chats.service`."""
 
-from datetime import datetime
 from typing import Annotated, AsyncIterator, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Security
@@ -28,10 +27,6 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 Session = Annotated[AsyncSession, Depends(get_session)]
 Rooms = Annotated[
     Optional[list[str]],
-    Query(description="Room name(s). Repeat the parameter or comma-separate. Omit for all rooms."),
-]
-ChatRooms = Annotated[
-    Optional[list[str]],
     Query(
         description=(
             "Room name(s). Repeat the parameter or comma-separate. "
@@ -43,9 +38,7 @@ Order = Annotated[
     Literal["desc", "asc"],
     Query(description="`desc`: newest first (`next_cursor` pages back in time). `asc`: oldest first."),
 ]
-Days = Annotated[Optional[float], Query(gt=0, description="Look back this many days from `end` (or now).")]
-Start = Annotated[Optional[datetime], Query(description="Window start (ISO-8601, UTC if no offset). Overrides `days`.")]
-End = Annotated[Optional[datetime], Query(description="Window end (ISO-8601, UTC if no offset). Defaults to now.")]
+Days = Annotated[Optional[float], Query(gt=0, description="Look back this many days from now.")]
 IncludeBots = Annotated[bool, Query(description="Include messages from bot accounts.")]
 IncludeCommands = Annotated[bool, Query(description="Include `!command` messages.")]
 
@@ -97,12 +90,10 @@ async def health(session: Session) -> dict:
 
 
 @chat_router.get("/rooms", response_model=RoomList, tags=["chat"], summary="Rooms with activity in a window.")
-async def list_rooms(
-    session: Session, days: Days = 7, start: Start = None, end: End = None, include_bots: IncludeBots = False
-) -> RoomList:
+async def list_rooms(session: Session, days: Days = 7, include_bots: IncludeBots = False) -> RoomList:
     """Start here: every room with messages in the window, busiest first."""
     try:
-        return await service.list_rooms(session, days, start, end, include_bots)
+        return await service.list_rooms(session, days, include_bots)
     except service.QueryError as exc:
         raise _bad_request(exc) from exc
 
@@ -110,10 +101,8 @@ async def list_rooms(
 @chat_router.get("/chats", response_model=ChatPage, tags=["chat"], summary="Paged chat messages as JSON.")
 async def get_chats(
     session: Session,
-    room: ChatRooms = list(settings.DEFAULT_CHAT_ROOMS),
+    room: Rooms = list(settings.DEFAULT_CHAT_ROOMS),
     days: Days = 3,
-    start: Start = None,
-    end: End = None,
     username: Annotated[Optional[str], Query(description="Only messages by this user.")] = None,
     search: Annotated[Optional[str], Query(description="Case-insensitive substring match on message text.")] = None,
     limit: Annotated[int, Query(ge=1, le=settings.MAX_PAGE_LIMIT, description="Messages per page.")] = 200,
@@ -126,7 +115,7 @@ async def get_chats(
     `!commands`. Follow `next_cursor` to page further back."""
     try:
         return await service.get_chats(
-            session, room, days, start, end, username, search, limit, cursor, include_bots, include_commands, order
+            session, room, days, username, search, limit, cursor, include_bots, include_commands, order
         )
     except service.QueryError as exc:
         raise _bad_request(exc) from exc
@@ -136,20 +125,18 @@ async def get_chats(
     "/transcript",
     response_class=PlainTextResponse,
     tags=["chat"],
-    summary="Compact plain-text transcript, the most token-efficient way to read chat.",
+    summary="Compact plain-text transcript (newest first), the most token-efficient way to read chat.",
 )
 async def get_transcript(
     session: Session,
-    room: Rooms = None,
+    room: Rooms = list(settings.DEFAULT_CHAT_ROOMS),
     days: Days = 3,
-    start: Start = None,
-    end: End = None,
     max_chars: Annotated[int, Query(ge=1_000, le=200_000)] = 60_000,
     include_bots: IncludeBots = False,
     include_commands: IncludeCommands = False,
 ) -> str:
     try:
-        return await service.get_transcript(session, room, days, start, end, max_chars, include_bots, include_commands)
+        return await service.get_transcript(session, room, days, max_chars, include_bots, include_commands)
     except service.QueryError as exc:
         raise _bad_request(exc) from exc
 
@@ -159,14 +146,12 @@ async def get_transcript(
 )
 async def get_activity(
     session: Session,
-    room: Rooms = None,
+    room: Rooms = list(settings.DEFAULT_CHAT_ROOMS),
     days: Days = 7,
-    start: Start = None,
-    end: End = None,
     include_bots: IncludeBots = False,
 ) -> Activity:
     try:
-        return await service.get_activity(session, room, days, start, end, include_bots)
+        return await service.get_activity(session, room, days, include_bots)
     except service.QueryError as exc:
         raise _bad_request(exc) from exc
 
@@ -174,15 +159,13 @@ async def get_activity(
 @chat_router.get("/trending", response_model=Trending, tags=["chat"], summary="Trending words, phrases and links.")
 async def get_trending(
     session: Session,
-    room: Rooms = None,
+    room: Rooms = list(settings.DEFAULT_CHAT_ROOMS),
     days: Days = 3,
-    start: Start = None,
-    end: End = None,
     top_n: Annotated[int, Query(ge=1, le=200)] = 40,
 ) -> Trending:
     """Top terms in the window, and which are rising against the previous window of equal length."""
     try:
-        return await service.get_trending_terms(session, room, days, start, end, top_n)
+        return await service.get_trending_terms(session, room, days, top_n)
     except service.QueryError as exc:
         raise _bad_request(exc) from exc
 

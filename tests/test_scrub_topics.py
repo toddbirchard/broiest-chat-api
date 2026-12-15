@@ -57,6 +57,15 @@ def test_term_stats_counts_each_term_once_per_message():
     assert stats.messages == 2
 
 
+def test_term_stats_excludes_given_words_case_insensitively():
+    stats = TermStats(["BROIESTBOT", "LmaoLover"]).add_all(
+        [("a", "@BroiestBot weather pls"), ("a", "lmaolover's memes slap"), ("a", "broiestbot meme")]
+    )
+    assert "broiestbot" not in stats.terms and "lmaolover's" not in stats.terms
+    assert not [bigram for bigram in stats.bigrams if "broiestbot" in bigram or "lmaolover" in bigram]
+    assert stats.terms["meme"] == 1 and stats.terms["memes"] == 1
+
+
 def test_rising_score_normalises_for_volume():
     assert rising_score(10, 10, 100, 100) == 1.0
     assert rising_score(10, 10, 100, 200) == 2.0  # same count, half the chatter: relatively hotter

@@ -55,6 +55,10 @@ def seed_rows() -> list[Chat]:
         # beta: current window
         Chat(username="erin", room="beta", message="tacos are mid now", created_at=_ago(hours=12)),
         Chat(username="frank", room="beta", message="check https://x.com/foo/status/1", created_at=_ago(hours=11)),
+        # people talking *about* the bots: their names must not show up as trending terms
+        Chat(username="erin", room="beta", message="broiestbot is broken again", created_at=_ago(hours=10)),
+        Chat(username="frank", room="beta", message="@BroiestBot roasted me", created_at=_ago(hours=9)),
+        Chat(username="erin", room="beta", message="broiestbot jokes are acleebot tier", created_at=_ago(hours=8)),
         # previous window (3–6 days ago): tacos were the hot topic
         *[
             Chat(username="erin", room="beta", message=f"tacos tacos round {i}", created_at=_ago(days=4, minutes=i))

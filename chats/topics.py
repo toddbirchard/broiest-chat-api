@@ -28,13 +28,16 @@ STOPWORDS = frozenset("""
     """.split())
 
 
-def tokenize(text: str) -> list[str]:
-    """Lowercase word tokens, minus URLs, redaction placeholders, stopwords and pure numbers."""
+def tokenize(text: str, exclude: frozenset[str] = frozenset()) -> list[str]:
+    """Lowercase word tokens, minus URLs, redaction placeholders, stopwords, pure numbers and `exclude`d words.
+
+    `exclude` must be lowercase; a possessive (`broiestbot's`) counts as the word itself.
+    """
     text = _PLACEHOLDER.sub(" ", _URL.sub(" ", text))
     words = []
     for match in _TOKEN.finditer(text.lower()):
         word = match.group(0).strip("'_-")
-        if len(word) < 3 or word in STOPWORDS or word.isdigit():
+        if len(word) < 3 or word in STOPWORDS or word.isdigit() or word.removesuffix("'s") in exclude:
             continue
         words.append(word)
     return words
@@ -55,9 +58,11 @@ class TermStats:
     """Accumulates per-message term, bigram and link-domain counts.
 
     Each term counts at most once per message, so one user spamming a word doesn't dominate.
+    Words in `exclude` (lowercase, e.g. bot names) are never counted.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, exclude: Iterable[str] = ()) -> None:
+        self.exclude = frozenset(word.lower() for word in exclude)
         self.terms: Counter[str] = Counter()
         self.bigrams: Counter[str] = Counter()
         self.domains: Counter[str] = Counter()
@@ -66,7 +71,7 @@ class TermStats:
 
     def add(self, room: str, text: str) -> None:
         self.messages += 1
-        words = tokenize(text)
+        words = tokenize(text, self.exclude)
         unique_terms = set(words)
         unique_bigrams = {f"{a} {b}" for a, b in zip(words, words[1:]) if a != b}
         self.terms.update(unique_terms)

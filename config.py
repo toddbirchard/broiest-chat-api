@@ -37,8 +37,8 @@ class Settings(BaseSettings):
     # Noise filtering
     BOT_USERNAMES: Annotated[list[str], NoDecode] = ["BROIESTBOT", "ACLEEBOT", "LMAOLOVER"]
 
-    # Rooms `/chats` and `get_chats` read when no room is given (pass `room=*` for every room).
-    DEFAULT_CHAT_ROOMS: Annotated[list[str], NoDecode] = ["lmaolove2", "onlyonaclee"]
+    # Rooms every room-filtered endpoint and tool reads when no room is given (pass `room=*` for every room).
+    DEFAULT_CHAT_ROOMS: Annotated[list[str], NoDecode] = ["lmaolove2"]
 
     # Hard limits
     MAX_WINDOW_DAYS: int = 30

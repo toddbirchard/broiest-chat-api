@@ -105,7 +105,8 @@ def test_mcp_get_chats_has_same_defaults(client):
     assert props["include_bots"]["default"] is True
     assert props["include_commands"]["default"] is False
     assert props["order"]["default"] == "desc"
-    assert props["rooms"]["default"] == ["lmaolove2", "onlyonaclee"]
+    assert props["rooms"]["default"] == ["lmaolove2"]
+    assert "start" not in props and "end" not in props
 
 
 def test_chats_include_flags(client):
@@ -144,11 +145,26 @@ def test_chats_newest_first_by_default(client):
 
 def test_chats_default_rooms_and_all_rooms(client):
     page = client.get("/chats").json()
-    assert page["room"] == "lmaolove2,onlyonaclee"  # the configured defaults (no such rooms in the test data)
+    assert page["room"] == "lmaolove2"  # the configured default (no such room in the test data)
     assert page["count"] == 0
     page = client.get("/chats", params={"room": "*", "limit": 1000}).json()
     assert page["room"] is None
     assert {m["room"] for m in page["messages"]} == {"alpha", "beta", "gamma"}
+
+
+def test_other_endpoints_default_rooms_and_all_rooms(client):
+    assert client.get("/activity").json()["rooms"] == []  # default room has no test data
+    assert client.get("/trending").json()["rooms"] == ["lmaolove2"]
+    assert "## #" not in client.get("/transcript").text
+    assert {r["room"] for r in client.get("/activity", params={"room": "*", "days": 30}).json()["rooms"]} == {
+        "alpha",
+        "beta",
+        "gamma",
+    }
+    assert client.get("/trending", params={"room": "*"}).json()["rooms"] is None
+    tools = {t["name"]: t for t in _rpc(client, "tools/list").json()["result"]["tools"]}
+    for name in ("get_trending_terms", "get_transcript", "get_activity"):
+        assert tools[name]["inputSchema"]["properties"]["rooms"]["default"] == ["lmaolove2"]
 
 
 def test_chats_rejects_unknown_order(client):
@@ -173,9 +189,6 @@ def test_page_limit_is_3000(client):
 def test_window_and_limit_validation(client):
     assert client.get("/chats", params={"days": 31}).status_code == 422
     assert client.get("/chats", params={"limit": 5000}).status_code == 422
-    assert (
-        client.get("/chats", params={"start": "2026-01-02T00:00:00Z", "end": "2026-01-01T00:00:00Z"}).status_code == 422
-    )
 
 
 def test_transcript_format_and_dedupe(client):
@@ -187,6 +200,14 @@ def test_transcript_format_and_dedupe(client):
     assert "bob: lol (x3)" in text
     assert "[ip]" in text and "192.168" not in text
     assert "Sampled" not in text
+
+
+def test_transcript_is_newest_first(client):
+    text = client.get("/transcript", params={"room": "gamma", "days": 2, "max_chars": 200_000}).text
+    numbers = [int(n) for n in re.findall(r"message number (\d+) ", text)]
+    assert len(numbers) == 600
+    assert numbers == sorted(numbers, reverse=True)
+    assert "newest first" in text.splitlines()[0]
 
 
 def test_transcript_samples_when_over_budget(client):
@@ -217,6 +238,13 @@ def test_trending(client):
     assert "pizza" in [t["term"] for t in data["rising_terms"]]
     assert "tacos" not in [t["term"] for t in data["rising_terms"]]
     assert {"domain": "youtube.com", "count": 1} in data["top_link_domains"]
+
+
+def test_trending_omits_bot_names(client):
+    data = client.get("/trending", params={"days": 3, "room": "beta", "top_n": 200}).json()
+    listed = [t["term"] for key in ("top_terms", "top_phrases", "rising_terms") for t in data[key]]
+    # "broiestbot" is in 3 beta messages (enough to rank), so it would be listed without the bot-name filter.
+    assert not [term for term in listed if "broiestbot" in term or "acleebot" in term]
 
 
 def test_service_room_normalisation(call):
