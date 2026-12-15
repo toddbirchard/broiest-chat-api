@@ -14,7 +14,9 @@ from database import async_session
 
 INSTRUCTIONS = """\
 Read-only access to chat logs from several Chatango rooms (usernames are real; IPs, emails and phone
-numbers are redacted; !commands are excluded by default, and bot accounts are too, except in get_chats).
+numbers are redacted; !commands are excluded by default; bot accounts are included by default, pass
+include_bots=false to drop them, except get_activity, which excludes them by default; get_trending_terms
+always ignores bot messages and bot names).
 All times are UTC. Tools that take `rooms` default to the configured default rooms; pass ["*"] for every room.
 
 Suggested workflow for "what is chat talking about?":
@@ -43,7 +45,7 @@ IncludeCommands = Annotated[bool, Field(description="Include `!command` messages
 
 
 @mcp.tool(annotations=READ_ONLY)
-async def list_rooms(days: Days = 7, include_bots: IncludeBots = False) -> RoomList:
+async def list_rooms(days: Days = 7, include_bots: IncludeBots = True) -> RoomList:
     """List every room with messages in the window (default: last 7 days), busiest first, with counts."""
     try:
         async with async_session() as session:
@@ -75,11 +77,11 @@ async def get_transcript(
     rooms: Rooms = list(settings.DEFAULT_CHAT_ROOMS),
     days: Days = 3,
     max_chars: Annotated[int, Field(ge=1_000, le=200_000, description="Upper bound on output length.")] = 60_000,
-    include_bots: IncludeBots = False,
+    include_bots: IncludeBots = True,
     include_commands: IncludeCommands = False,
 ) -> str:
     """A compact plain-text transcript, grouped by room, one `[MM-DD HH:MM] user: message` line per message,
-    newest first.
+    newest first. Bot replies are included by default (`include_bots=false` to drop them).
 
     When the window holds more than `max_chars` of chat, it returns evenly spaced excerpts of consecutive
     messages and says so at the top; narrow the window or rooms for the full text.

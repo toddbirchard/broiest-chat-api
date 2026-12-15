@@ -66,11 +66,26 @@ def test_accepts_bearer_and_rotated_keys(client):
 # --- REST --------------------------------------------------------------------------------------
 
 
-def test_rooms_busiest_first_and_excludes_bots(client):
+def test_rooms_busiest_first_with_bots_by_default(client):
     rooms = client.get("/rooms", params={"days": 3}).json()["rooms"]
     assert [r["room"] for r in rooms] == ["gamma", "alpha", "beta"]
     alpha = next(r for r in rooms if r["room"] == "alpha")
-    assert alpha["message_count"] == 13  # 14 in window minus the BroiestBot reply (case-insensitive match)
+    assert alpha["message_count"] == 14  # includes the BroiestBot reply
+    rooms = client.get("/rooms", params={"days": 3, "include_bots": False}).json()["rooms"]
+    alpha = next(r for r in rooms if r["room"] == "alpha")
+    assert alpha["message_count"] == 13  # minus the BroiestBot reply (case-insensitive match)
+
+
+def test_include_bots_defaults(client):
+    expected = {"/rooms": True, "/chats": True, "/transcript": True, "/activity": False}
+    paths = client.get("/openapi.json").json()["paths"]
+    for path, default in expected.items():
+        params = {p["name"]: p for p in paths[path]["get"]["parameters"]}
+        assert params["include_bots"]["schema"]["default"] is default, path
+    expected = {"list_rooms": True, "get_chats": True, "get_transcript": True, "get_activity": False}
+    tools = {tool["name"]: tool for tool in _rpc(client, "tools/list").json()["result"]["tools"]}
+    for name, default in expected.items():
+        assert tools[name]["inputSchema"]["properties"]["include_bots"]["default"] is default, name
 
 
 def test_chats_filters_redacts_and_returns_only_allowed_fields(client):
@@ -202,6 +217,18 @@ def test_transcript_format_and_dedupe(client):
     assert "Sampled" not in text
 
 
+def test_transcript_includes_bots_by_default(client):
+    text = client.get("/transcript", params={"room": "alpha", "days": 3}).text
+    assert "BroiestBot: Denver: 40F and sunny" in text
+    assert "Excluded: !commands." in text
+    filtered = client.get("/transcript", params={"room": "alpha", "days": 3, "include_bots": False}).text
+    assert "BroiestBot" not in filtered
+    assert "Excluded: bot accounts, !commands." in filtered
+    mcp = _rpc(client, "tools/list").json()["result"]["tools"]
+    transcript_tool = next(tool for tool in mcp if tool["name"] == "get_transcript")
+    assert transcript_tool["inputSchema"]["properties"]["include_bots"]["default"] is True
+
+
 def test_transcript_is_newest_first(client):
     text = client.get("/transcript", params={"room": "gamma", "days": 2, "max_chars": 200_000}).text
     numbers = [int(n) for n in re.findall(r"message number (\d+) ", text)]
@@ -224,9 +251,12 @@ def test_activity(client):
     rooms = client.get("/activity", params={"room": "alpha", "days": 3}).json()["rooms"]
     assert len(rooms) == 1
     alpha = rooms[0]
-    assert alpha["total_messages"] == 13
+    assert alpha["total_messages"] == 13  # bots excluded by default
     assert alpha["top_chatters"][0] == {"username": "bob", "messages": 6}
+    assert "BroiestBot" not in [c["username"] for c in alpha["top_chatters"]]
     assert sum(d["messages"] for d in alpha["per_day"]) == 13
+    with_bots = client.get("/activity", params={"room": "alpha", "days": 3, "include_bots": True}).json()["rooms"][0]
+    assert with_bots["total_messages"] == 14
 
 
 def test_trending(client):

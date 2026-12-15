@@ -9,8 +9,10 @@ One FastAPI app serves both a **REST API** and an **MCP endpoint** (`/mcp`), and
 - The `chat` table holds no IP or geo data. That data lives in the separate `user` table, which this app never queries.
 - Message text is scrubbed before it leaves the service: IPv4/IPv6 → `[ip]`, emails → `[email]`, phone numbers → `[phone]`.
 - Responses only ever contain `id, room, username, message, created_at`. Usernames are real.
-- `!command` messages are excluded by default. Bot accounts (`BOT_USERNAMES`) are excluded by default everywhere
-  except `/chats` / `get_chats`, which include them so bot replies show up next to the messages that triggered them.
+- `!command` messages are excluded by default. Bot accounts (`BOT_USERNAMES`) are included by default
+  (`include_bots=false` drops them), so bot replies show up next to the messages that triggered them. Two exceptions:
+  `/activity` / `get_activity` excludes bots by default (`include_bots=true` adds them) so the chatter counts reflect
+  people, and `/trending` / `get_trending_terms` always ignores bot messages and never counts bot names as terms.
 - Recommended: connect as a MySQL user that has only `SELECT ON broiestbot.chat`.
 
 ## Setup
@@ -51,7 +53,7 @@ Every capability is both a REST endpoint and an MCP tool. All times are UTC. Eve
 |---|---|---|
 | `list_rooms` | `GET /rooms?days=7` | Active rooms, busiest first, with message and user counts |
 | `get_trending_terms` | `GET /trending?days=3&room=…&top_n=40` | Top words, two-word phrases and link domains, plus **rising** terms compared with the previous window. Bot names (`BOT_USERNAMES`) are never counted as terms |
-| `get_transcript` | `GET /transcript?days=3&room=…&max_chars=60000` | Compact text, `[MM-DD HH:MM] user: message`, grouped by room, newest first. Repeated messages are collapsed. If the text runs over `max_chars`, it is sampled into evenly spaced excerpts |
+| `get_transcript` | `GET /transcript?days=3&room=…&max_chars=60000` | Compact text, `[MM-DD HH:MM] user: message`, grouped by room, newest first. Bot messages included by default (`include_bots=true`). Repeated messages are collapsed. If the text runs over `max_chars`, it is sampled into evenly spaced excerpts |
 | `get_chats` | `GET /chats?days=3&room=…&search=…&username=…&limit=200&cursor=…&order=desc` | Structured messages, **newest first**, paged back in time with `next_cursor` (`order=asc` for oldest first). Defaults: last 3 days, bot messages included (`include_bots=true`), `!commands` excluded (`include_commands=false`) |
 | `get_activity` | `GET /activity?days=7&room=…` | Per-day counts, busiest hours, top chatters |
 

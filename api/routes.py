@@ -90,7 +90,7 @@ async def health(session: Session) -> dict:
 
 
 @chat_router.get("/rooms", response_model=RoomList, tags=["chat"], summary="Rooms with activity in a window.")
-async def list_rooms(session: Session, days: Days = 7, include_bots: IncludeBots = False) -> RoomList:
+async def list_rooms(session: Session, days: Days = 7, include_bots: IncludeBots = True) -> RoomList:
     """Start here: every room with messages in the window, busiest first."""
     try:
         return await service.list_rooms(session, days, include_bots)
@@ -132,7 +132,7 @@ async def get_transcript(
     room: Rooms = list(settings.DEFAULT_CHAT_ROOMS),
     days: Days = 3,
     max_chars: Annotated[int, Query(ge=1_000, le=200_000)] = 60_000,
-    include_bots: IncludeBots = False,
+    include_bots: IncludeBots = True,
     include_commands: IncludeCommands = False,
 ) -> str:
     try:

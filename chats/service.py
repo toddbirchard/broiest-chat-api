@@ -134,7 +134,7 @@ async def _newest_rows(session: AsyncSession, columns, conds, cap: int) -> tuple
 async def list_rooms(
     session: AsyncSession,
     days: Optional[float] = 7,
-    include_bots: bool = False,
+    include_bots: bool = True,
 ) -> RoomList:
     """Rooms with activity in the window, busiest first."""
     start, end = resolve_window(days, default_days=7)
@@ -272,7 +272,7 @@ async def get_transcript(
     rooms: Optional[Sequence[str]] = None,
     days: Optional[float] = 3,
     max_chars: int = 60_000,
-    include_bots: bool = False,
+    include_bots: bool = True,
     include_commands: bool = False,
 ) -> str:
     """Compact plain-text transcript grouped by room, newest first; sampled into even excerpts over `max_chars`."""
